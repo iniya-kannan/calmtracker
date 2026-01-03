@@ -20,6 +20,7 @@ COPY . .
 # Build the application
 RUN npm run build
 
+
 # Production image, copy all the files and run the app
 FROM base AS runner
 WORKDIR /app
@@ -34,6 +35,7 @@ RUN adduser --system --uid 1001 nodejs
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
+
 
 # Change ownership of the app directory to the nodejs user
 RUN chown -R nodejs:nodejs /app

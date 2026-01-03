@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/auth-context";
 import ProtectedRoute from "@/components/protected-route";
+import ErrorBoundaryWrapper from "@/components/error-boundary";
 import Dashboard from "@/pages/dashboard";
 import ActivityTracker from "@/pages/activity-tracker";
 import NutritionLog from "@/pages/nutrition-log";
@@ -17,7 +18,11 @@ import Login from "@/pages/login";
 import EmailLogin from "@/pages/email-login";
 import EmailRegister from "@/pages/email-register";
 import NotFound from "@/pages/not-found";
-import Counselling from "@/pages/counselling";
+import CounsellorsPage from "@/pages/counsellors";
+import CounsellorDetailPage from "@/pages/counsellor-detail";
+import VideoCallPage from "@/pages/video-call";
+import WellnessStore from "@/pages/wellness-store";
+import Cart from "@/pages/cart";
 
 function Router() {
   return (
@@ -55,19 +60,39 @@ function Router() {
           <Progress />
         </ProtectedRoute>
       </Route>
+      <Route path="/counselling">
+        <ProtectedRoute>
+          <CounsellorsPage />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/counsellors/:id">
+        <ProtectedRoute>
+          <CounsellorDetailPage />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/video-call/:id">
+        <ProtectedRoute>
+          <VideoCallPage />
+        </ProtectedRoute>
+      </Route>
       <Route path="/cbt-exercises">
         <ProtectedRoute>
           <CBTExercises />
         </ProtectedRoute>
       </Route>
-      <Route path="/counselling">
-        <ProtectedRoute>
-          <Counselling />
-        </ProtectedRoute>
-      </Route>
       <Route path="/achievements">
         <ProtectedRoute>
           <Achievements />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/wellness-store">
+        <ProtectedRoute>
+          <WellnessStore />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/cart">
+        <ProtectedRoute>
+          <Cart />
         </ProtectedRoute>
       </Route>
       <Route component={NotFound} />
@@ -79,10 +104,12 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <TooltipProvider>
-          <Toaster />
-          <Router />
-        </TooltipProvider>
+        <ErrorBoundaryWrapper>
+          <TooltipProvider>
+            <Toaster />
+            <Router />
+          </TooltipProvider>
+        </ErrorBoundaryWrapper>
       </AuthProvider>
     </QueryClientProvider>
   );

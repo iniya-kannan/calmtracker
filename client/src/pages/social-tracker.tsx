@@ -41,7 +41,7 @@ export default function SocialTracker() {
       const response = await apiRequest("PATCH", `/api/social-exposures/${id}`, updates);
       return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (data, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/social-exposures"] });
       toast({
         title: "Social exposure completed!",
@@ -51,7 +51,7 @@ export default function SocialTracker() {
       setWentWell("");
       setTryDifferently("");
       setActualEnergy([5]);
-      setShowFeedback(completingExposure.id);
+      setShowFeedback(variables.id);
     },
   });
 
@@ -248,14 +248,14 @@ export default function SocialTracker() {
               </DialogHeader>
               {(() => {
                 const exposure = socialExposures?.find(e => e.id === showMotivation);
-                if (!exposure) return null;
+                if (!exposure || !socialExposures) return null;
                 
                 return (
                   <PreExposureMotivation
-                    exposureType={exposure.exposureType}
-                    anxietyLevel={exposure.anxietyBefore}
-                    description={exposure.description || ""}
-                    isFirstTime={!socialExposures.some(e => e.exposureType === exposure.exposureType && e.id !== exposure.id)}
+                    exposureType={exposure.title}
+                    anxietyLevel={exposure.expectedEnergy}
+                    description={exposure.feelings || ""}
+                    isFirstTime={!socialExposures.some(e => e.title === exposure.title && e.id !== exposure.id)}
                   />
                 );
               })()}
@@ -272,18 +272,18 @@ export default function SocialTracker() {
               </DialogHeader>
               {(() => {
                 const exposure = socialExposures?.find(e => e.id === showFeedback);
-                if (!exposure) return null;
+                if (!exposure || !socialExposures) return null;
                 
                 return (
                   <PostExposureFeedback
-                    exposureType={exposure.exposureType}
-                    anxietyLevel={exposure.anxietyBefore}
-                    description={exposure.description || ""}
-                    isFirstTime={!socialExposures.some(e => e.exposureType === exposure.exposureType && e.id !== exposure.id)}
+                    exposureType={exposure.title}
+                    anxietyLevel={exposure.expectedEnergy}
+                    description={exposure.feelings || ""}
+                    isFirstTime={!socialExposures.some(e => e.title === exposure.title && e.id !== exposure.id)}
                     completed={true}
-                    beforeAnxiety={exposure.anxietyBefore}
-                    afterAnxiety={exposure.anxietyAfter || exposure.anxietyBefore}
-                    notes={exposure.wentWell || exposure.tryDifferently}
+                    beforeAnxiety={exposure.expectedEnergy}
+                    afterAnxiety={exposure.actualEnergy || exposure.expectedEnergy}
+                    notes={exposure.wentWell || exposure.tryDifferently || ""}
                   />
                 );
               })()}

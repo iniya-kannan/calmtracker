@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Brain, Heart, Target, TrendingUp, Lightbulb, Award, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -197,9 +197,9 @@ export function PostExposureFeedback({
   });
 
   // Auto-generate feedback on mount
-  useState(() => {
+  useEffect(() => {
     feedbackMutation.mutate();
-  });
+  }, []);
 
   if (feedbackMutation.isPending) {
     return (

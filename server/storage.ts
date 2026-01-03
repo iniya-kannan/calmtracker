@@ -15,6 +15,7 @@ import {
   type InsertOtp,
   type Counsellor,
   type InsertCounsellor,
+  type CounsellorTimeSlot,
   type CounsellingBooking,
   type InsertCounsellingBooking,
   type WearableDevice,
@@ -35,6 +36,7 @@ import {
   empathyCheckins,
   otpCodes,
   counsellors,
+  counsellorTimeSlots,
   counsellingBookings,
   wearableDevices,
   sleepData,
@@ -43,9 +45,14 @@ import {
   socialShares,
   emailVerificationCodes,
   type EmailVerificationCode,
-  type InsertEmailVerificationCode } from "@shared/schema";
-import { db } from "./db";
-import { eq, and, gte, lt, sql } from "drizzle-orm";
+  type InsertEmailVerificationCode,
+  type WellnessProduct,
+  type InsertWellnessProduct,
+  wellnessProducts,
+  type CounsellingBookingWithCounsellor,
+} from "../shared/schema";
+import { getDb } from "./db";
+import { eq, and, gte, lt, sql, desc } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
 export interface IStorage {
@@ -99,37 +106,51 @@ export interface IStorage {
   getCounsellors(): Promise<Counsellor[]>;
   getCounsellor(id: string): Promise<Counsellor | undefined>;
   createCounsellor(counsellor: InsertCounsellor): Promise<Counsellor>;
+  getCounsellorTimeSlots(counsellorId: string): Promise<CounsellorTimeSlot[]>;
 
   // Counselling Bookings
-  getCounsellingBookings(userId: string): Promise<CounsellingBooking[]>;
+  getBooking(id: string): Promise<CounsellingBooking | undefined>;
+  getCounsellingBookings(userId: string): Promise<CounsellingBookingWithCounsellor[]>;
   createCounsellingBooking(booking: InsertCounsellingBooking): Promise<CounsellingBooking>;
   updateCounsellingBooking(id: string, updates: Partial<CounsellingBooking>): Promise<CounsellingBooking | undefined>;
+
+  // Wellness Products
+  getWellnessProducts(category?: string): Promise<WellnessProduct[]>;
+
+  // Achievements
+  getAchievements(userId: string): Promise<Achievement[]>;
+  createAchievement(achievement: InsertAchievement): Promise<Achievement>;
+  updateAchievementProgress(id: string, progress: number, isUnlocked: boolean): Promise<Achievement | undefined>;
+
+  // Social Shares
+  createSocialShare(share: InsertSocialShare): Promise<SocialShare>;
+  getSocialShares(userId: string): Promise<SocialShare[]>;
 }
 
 export class DatabaseStorage implements IStorage {
   // Users
   async getUser(id: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.id, id));
+    const [user] = await getDb().select().from(users).where(eq(users.id, id));
     return user || undefined;
   }
 
   async getUserByPhoneHash(phoneHash: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.phoneNumberHash, phoneHash));
+    const [user] = await getDb().select().from(users).where(eq(users.phoneNumberHash, phoneHash));
     return user || undefined;
   }
 
   async getUserByGoogleId(googleId: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.googleId, googleId));
+    const [user] = await getDb().select().from(users).where(eq(users.googleId, googleId));
     return user || undefined;
   }
 
   async getUserByEmail(email: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.email, email));
+    const [user] = await getDb().select().from(users).where(eq(users.email, email));
     return user || undefined;
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const [user] = await db
+    const [user] = await getDb()
       .insert(users)
       .values({
         ...insertUser,
@@ -140,7 +161,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateUserVerification(email: string, isVerified: boolean): Promise<User | undefined> {
-    const [user] = await db
+    const [user] = await getDb()
       .update(users)
       .set({ isVerified, emailVerified: true, lastLoginAt: new Date() })
       .where(eq(users.email, email))
@@ -149,7 +170,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateUserGoogleId(id: string, googleId: string): Promise<User | undefined> {
-    const [user] = await db
+    const [user] = await getDb()
       .update(users)
       .set({ googleId, lastLoginAt: new Date() })
       .where(eq(users.id, id))
@@ -158,7 +179,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateUserLastLogin(id: string): Promise<void> {
-    await db
+    await getDb()
       .update(users)
       .set({ lastLoginAt: new Date() })
       .where(eq(users.id, id));
@@ -166,7 +187,7 @@ export class DatabaseStorage implements IStorage {
 
   // OTP Codes
   async createOtpCode(insertOtp: InsertOtp): Promise<OtpCode> {
-    const [otp] = await db
+    const [otp] = await getDb()
       .insert(otpCodes)
       .values({
         ...insertOtp,
@@ -178,7 +199,7 @@ export class DatabaseStorage implements IStorage {
 
   async getValidOtpCode(phoneHash: string, otpCode: string): Promise<OtpCode | undefined> {
     const now = new Date();
-    const [otp] = await db
+    const [otp] = await getDb()
       .select()
       .from(otpCodes)
       .where(
@@ -199,34 +220,34 @@ export class DatabaseStorage implements IStorage {
   }
 
   async markOtpAsUsed(id: string): Promise<void> {
-    await db
+    await getDb()
       .update(otpCodes)
       .set({ isUsed: true })
       .where(eq(otpCodes.id, id));
   }
 
   async incrementOtpAttempts(id: string): Promise<void> {
-    await db
+    await getDb()
       .update(otpCodes)
       .set({ attempts: sql`${otpCodes.attempts} + 1` })
       .where(eq(otpCodes.id, id));
   }
 
   async cleanupExpiredOtps(): Promise<void> {
-    await db
+    await getDb()
       .delete(otpCodes)
       .where(lt(otpCodes.expiresAt, new Date()));
   }
 
   // Email verification methods
   async createEmailVerificationCode(verification: InsertEmailVerificationCode): Promise<EmailVerificationCode> {
-    const [code] = await db.insert(emailVerificationCodes).values(verification).returning();
+    const [code] = await getDb().insert(emailVerificationCodes).values(verification).returning();
     return code;
   }
 
   async getValidEmailVerificationCode(email: string, code: string): Promise<EmailVerificationCode | undefined> {
     const now = new Date();
-    const [verification] = await db
+    const [verification] = await getDb()
       .select()
       .from(emailVerificationCodes)
       .where(
@@ -247,21 +268,21 @@ export class DatabaseStorage implements IStorage {
   }
 
   async markEmailVerificationAsUsed(id: string): Promise<void> {
-    await db
+    await getDb()
       .update(emailVerificationCodes)
       .set({ isUsed: true })
       .where(eq(emailVerificationCodes.id, id));
   }
 
   async cleanupExpiredEmailVerifications(): Promise<void> {
-    await db
+    await getDb()
       .delete(emailVerificationCodes)
       .where(lt(emailVerificationCodes.expiresAt, new Date()));
   }
 
   // Activities
   async getActivities(userId: string, limit = 50): Promise<Activity[]> {
-    return await db
+    return await getDb()
       .select()
       .from(activities)
       .where(eq(activities.userId, userId))
@@ -270,7 +291,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createActivity(insertActivity: InsertActivity): Promise<Activity> {
-    const [activity] = await db
+    const [activity] = await getDb()
       .insert(activities)
       .values({
         ...insertActivity,
@@ -282,7 +303,7 @@ export class DatabaseStorage implements IStorage {
 
   // Nutrition Logs
   async getNutritionLogs(userId: string, limit = 50): Promise<NutritionLog[]> {
-    return await db
+    return await getDb()
       .select()
       .from(nutritionLogs)
       .where(eq(nutritionLogs.userId, userId))
@@ -291,7 +312,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createNutritionLog(insertLog: InsertNutritionLog): Promise<NutritionLog> {
-    const [log] = await db
+    const [log] = await getDb()
       .insert(nutritionLogs)
       .values({
         ...insertLog,
@@ -303,7 +324,7 @@ export class DatabaseStorage implements IStorage {
 
   // Social Exposures
   async getSocialExposures(userId: string, limit = 50): Promise<SocialExposure[]> {
-    return await db
+    return await getDb()
       .select()
       .from(socialExposures)
       .where(eq(socialExposures.userId, userId))
@@ -312,7 +333,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createSocialExposure(insertExposure: InsertSocialExposure): Promise<SocialExposure> {
-    const [exposure] = await db
+    const [exposure] = await getDb()
       .insert(socialExposures)
       .values({
         ...insertExposure,
@@ -323,7 +344,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateSocialExposure(id: string, updates: Partial<SocialExposure>): Promise<SocialExposure | undefined> {
-    const [exposure] = await db
+    const [exposure] = await getDb()
       .update(socialExposures)
       .set(updates)
       .where(eq(socialExposures.id, id))
@@ -333,7 +354,7 @@ export class DatabaseStorage implements IStorage {
 
   // Thought Journals
   async getThoughtJournals(userId: string, limit = 50): Promise<ThoughtJournal[]> {
-    return await db
+    return await getDb()
       .select()
       .from(thoughtJournals)
       .where(eq(thoughtJournals.userId, userId))
@@ -345,7 +366,7 @@ export class DatabaseStorage implements IStorage {
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - daysBack);
     
-    return await db
+    return await getDb()
       .select()
       .from(thoughtJournals)
       .where(
@@ -358,7 +379,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getThoughtJournal(id: string): Promise<ThoughtJournal | undefined> {
-    const [journal] = await db
+    const [journal] = await getDb()
       .select()
       .from(thoughtJournals)
       .where(eq(thoughtJournals.id, id));
@@ -366,7 +387,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createThoughtJournal(insertJournal: InsertThoughtJournal): Promise<ThoughtJournal> {
-    const [journal] = await db
+    const [journal] = await getDb()
       .insert(thoughtJournals)
       .values({
         ...insertJournal,
@@ -378,7 +399,7 @@ export class DatabaseStorage implements IStorage {
 
   // Empathy Check-ins
   async getEmpathyCheckins(userId: string, limit = 50): Promise<EmpathyCheckin[]> {
-    return await db
+    return await getDb()
       .select()
       .from(empathyCheckins)
       .where(eq(empathyCheckins.userId, userId))
@@ -387,7 +408,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createEmpathyCheckin(insertCheckin: InsertEmpathyCheckin): Promise<EmpathyCheckin> {
-    const [checkin] = await db
+    const [checkin] = await getDb()
       .insert(empathyCheckins)
       .values({
         ...insertCheckin,
@@ -399,12 +420,12 @@ export class DatabaseStorage implements IStorage {
 
   // Counsellors
   async getCounsellors(): Promise<Counsellor[]> {
-    const result = await db.select().from(counsellors).where(eq(counsellors.isActive, true));
+    const result = await getDb().select().from(counsellors).where(eq(counsellors.isActive, true));
     return result;
   }
 
   async getCounsellor(id: string): Promise<Counsellor | undefined> {
-    const [counsellor] = await db
+    const [counsellor] = await getDb()
       .select()
       .from(counsellors)
       .where(and(eq(counsellors.id, id), eq(counsellors.isActive, true)));
@@ -412,7 +433,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createCounsellor(insertCounsellor: InsertCounsellor): Promise<Counsellor> {
-    const [counsellor] = await db
+    const [counsellor] = await getDb()
       .insert(counsellors)
       .values({
         ...insertCounsellor,
@@ -423,11 +444,30 @@ export class DatabaseStorage implements IStorage {
     return counsellor;
   }
 
+  async getCounsellorTimeSlots(counsellorId: string): Promise<CounsellorTimeSlot[]> {
+    return await getDb()
+      .select()
+      .from(counsellorTimeSlots)
+      .where(eq(counsellorTimeSlots.counsellorId, counsellorId))
+      .orderBy(counsellorTimeSlots.dayOfWeek, counsellorTimeSlots.startTime);
+  }
+
   // Counselling Bookings
-  async getCounsellingBookings(userId: string): Promise<CounsellingBooking[]> {
-    const result = await db
+  async getBooking(id: string): Promise<CounsellingBooking | undefined> {
+    const [booking] = await getDb()
       .select()
       .from(counsellingBookings)
+      .where(eq(counsellingBookings.id, id));
+    return booking || undefined;
+  }
+  async getCounsellingBookings(userId: string): Promise<CounsellingBookingWithCounsellor[]> {
+    const result = await getDb()
+      .select({
+        ...counsellingBookings,
+        counsellorName: counsellors.name,
+      })
+      .from(counsellingBookings)
+      .leftJoin(counsellors, eq(counsellingBookings.counsellorId, counsellors.id))
       .where(eq(counsellingBookings.userId, userId))
       .orderBy(sql`created_at DESC`)
       .limit(20);
@@ -435,7 +475,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createCounsellingBooking(insertBooking: InsertCounsellingBooking): Promise<CounsellingBooking> {
-    const [booking] = await db
+    const [booking] = await getDb()
       .insert(counsellingBookings)
       .values({
         ...insertBooking,
@@ -448,7 +488,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateCounsellingBooking(id: string, updates: Partial<CounsellingBooking>): Promise<CounsellingBooking | undefined> {
-    const [booking] = await db
+    const [booking] = await getDb()
       .update(counsellingBookings)
       .set({ ...updates, updatedAt: new Date() })
       .where(eq(counsellingBookings.id, id))
@@ -456,16 +496,68 @@ export class DatabaseStorage implements IStorage {
     return booking || undefined;
   }
 
+  // Achievements
+  async getAchievements(userId: string): Promise<Achievement[]> {
+    return await getDb()
+      .select()
+      .from(achievements)
+      .where(eq(achievements.userId, userId));
+  }
+
+  async createAchievement(insertAchievement: InsertAchievement): Promise<Achievement> {
+    const [achievement] = await getDb()
+      .insert(achievements)
+      .values({
+        ...insertAchievement,
+        createdAt: new Date(),
+      })
+      .returning();
+    return achievement;
+  }
+
+  async updateAchievementProgress(id: string, progress: number, isUnlocked: boolean): Promise<Achievement | undefined> {
+    const [achievement] = await getDb()
+      .update(achievements)
+      .set({
+        currentProgress: progress,
+        isUnlocked: isUnlocked,
+        unlockedAt: isUnlocked ? new Date() : undefined,
+      })
+      .where(eq(achievements.id, id))
+      .returning();
+    return achievement || undefined;
+  }
+
+  // Social Shares
+  async createSocialShare(insertShare: InsertSocialShare): Promise<SocialShare> {
+    const [share] = await getDb()
+      .insert(socialShares)
+      .values({
+        ...insertShare,
+        createdAt: new Date(),
+      })
+      .returning();
+    return share;
+  }
+
+  async getSocialShares(userId: string): Promise<SocialShare[]> {
+    return await getDb()
+      .select()
+      .from(socialShares)
+      .where(eq(socialShares.userId, userId))
+      .orderBy(socialShares.createdAt);
+  }
+
   // Wearable Devices
   async getWearableDevices(userId: string): Promise<WearableDevice[]> {
-    return await db
+    return await getDb()
       .select()
       .from(wearableDevices)
       .where(eq(wearableDevices.userId, userId));
   }
 
   async getWearableDevice(userId: string, deviceType: string): Promise<WearableDevice | undefined> {
-    const [device] = await db
+    const [device] = await getDb()
       .select()
       .from(wearableDevices)
       .where(and(eq(wearableDevices.userId, userId), eq(wearableDevices.deviceType, deviceType)));
@@ -473,7 +565,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createWearableDevice(device: InsertWearableDevice): Promise<WearableDevice> {
-    const [newDevice] = await db
+    const [newDevice] = await getDb()
       .insert(wearableDevices)
       .values(device)
       .returning();
@@ -481,7 +573,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateWearableDevice(id: string, updates: Partial<InsertWearableDevice>): Promise<WearableDevice | undefined> {
-    const [device] = await db
+    const [device] = await getDb()
       .update(wearableDevices)
       .set({ ...updates, updatedAt: new Date() })
       .where(eq(wearableDevices.id, id))
@@ -490,14 +582,14 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateDeviceLastSync(userId: string, deviceType: string): Promise<void> {
-    await db
+    await getDb()
       .update(wearableDevices)
       .set({ lastSyncAt: new Date(), updatedAt: new Date() })
       .where(and(eq(wearableDevices.userId, userId), eq(wearableDevices.deviceType, deviceType)));
   }
 
   async disconnectWearableDevice(id: string): Promise<void> {
-    await db
+    await getDb()
       .update(wearableDevices)
       .set({ isConnected: false, accessToken: null, refreshToken: null, updatedAt: new Date() })
       .where(eq(wearableDevices.id, id));
@@ -505,7 +597,7 @@ export class DatabaseStorage implements IStorage {
 
   // Sleep Data
   async createSleepData(sleepDataEntry: InsertSleepData): Promise<SleepData> {
-    const [newSleepData] = await db
+    const [newSleepData] = await getDb()
       .insert(sleepData)
       .values(sleepDataEntry)
       .returning();
@@ -513,7 +605,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getSleepData(userId: string, startDate?: Date, endDate?: Date): Promise<SleepData[]> {
-    let query = db
+    let query = getDb()
       .select()
       .from(sleepData)
       .where(eq(sleepData.userId, userId));
@@ -533,7 +625,7 @@ export class DatabaseStorage implements IStorage {
 
   // Heart Rate Data  
   async createHeartRateData(heartRateEntry: InsertHeartRateData): Promise<HeartRateData> {
-    const [newHeartRateData] = await db
+    const [newHeartRateData] = await getDb()
       .insert(heartRateData)
       .values(heartRateEntry)
       .returning();
@@ -541,7 +633,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getHeartRateData(userId: string, startDate?: Date, endDate?: Date): Promise<HeartRateData[]> {
-    let query = db
+    let query = getDb()
       .select()
       .from(heartRateData)
       .where(eq(heartRateData.userId, userId));
@@ -560,7 +652,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getLatestHeartRate(userId: string): Promise<HeartRateData | undefined> {
-    const [result] = await db
+    const [result] = await getDb()
       .select()
       .from(heartRateData)
       .where(eq(heartRateData.userId, userId))
@@ -570,54 +662,16 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteHeartRateData(id: string): Promise<void> {
-    await db.delete(heartRateData).where(eq(heartRateData.id, id));
+    await getDb().delete(heartRateData).where(eq(heartRateData.id, id));
   }
 
-  // Achievements
-  async getAchievements(userId: string): Promise<Achievement[]> {
-    return await db.select().from(achievements).where(eq(achievements.userId, userId));
-  }
-
-  async createAchievement(achievement: InsertAchievement): Promise<Achievement> {
-    const [result] = await db.insert(achievements).values(achievement).returning();
-    return result;
-  }
-
-  async updateAchievementProgress(achievementId: string, progress: number, unlocked?: boolean): Promise<Achievement | undefined> {
-    const updateData: any = { currentProgress: progress };
-    if (unlocked) {
-      updateData.isUnlocked = true;
-      updateData.unlockedAt = new Date();
+  // Wellness Products
+  async getWellnessProducts(category?: string): Promise<WellnessProduct[]> {
+    let query = getDb().select().from(wellnessProducts);
+    if (category) {
+      query = query.where(eq(wellnessProducts.category, category));
     }
-
-    const [result] = await db
-      .update(achievements)
-      .set(updateData)
-      .where(eq(achievements.id, achievementId))
-      .returning();
-    return result || undefined;
-  }
-
-  async unlockAchievement(achievementId: string): Promise<Achievement | undefined> {
-    const [result] = await db
-      .update(achievements)
-      .set({
-        isUnlocked: true,
-        unlockedAt: new Date(),
-      })
-      .where(eq(achievements.id, achievementId))
-      .returning();
-    return result || undefined;
-  }
-
-  // Social Shares
-  async getSocialShares(userId: string): Promise<SocialShare[]> {
-    return await db.select().from(socialShares).where(eq(socialShares.userId, userId));
-  }
-
-  async createSocialShare(share: InsertSocialShare): Promise<SocialShare> {
-    const [result] = await db.insert(socialShares).values(share).returning();
-    return result;
+    return await query;
   }
 }
 

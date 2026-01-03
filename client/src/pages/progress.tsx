@@ -68,7 +68,7 @@ export default function Progress() {
 
   const stats = {
     totalActivities: activities?.length || 0,
-    totalActivityMinutes: activities?.reduce((sum, a) => sum + a.duration, 0) || 0,
+    totalActivityMinutes: activities?.reduce((sum, a) => sum + (a.duration || 0), 0) || 0,
     totalNutritionLogs: nutritionLogs?.length || 0,
     completedSocialExposures: socialExposures?.filter(s => s.completed)?.length || 0,
     totalThoughtJournals: thoughtJournals?.length || 0,

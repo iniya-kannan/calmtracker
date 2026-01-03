@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/queryClient";
+import { AIFallbackMessages } from "@/lib/ai-fallback-messages";
 import type { ThoughtJournal } from "@shared/schema";
 
 interface Message {
@@ -34,7 +35,7 @@ export default function AICounsellorChat({ journalEntry }: AICounsellorChatProps
           negativeThought: journalEntry.negativeThought,
           emotion: journalEntry.emotion,
           emotionIntensity: journalEntry.emotionIntensity,
-          reframing: journalEntry.reframing
+          reframedThought: journalEntry.reframedThought
         } : null,
         conversationHistory: messages.map(m => ({
           role: m.role,
@@ -54,10 +55,11 @@ export default function AICounsellorChat({ journalEntry }: AICounsellorChatProps
     },
     onError: (error) => {
       console.error("Failed to get counsellor response:", error);
+      
       const errorMessage: Message = {
         id: Date.now().toString() + '_error',
         role: 'counsellor',
-        content: "I'm sorry, I'm having trouble responding right now. Please try again in a moment.",
+        content: AIFallbackMessages.getFallbackMessage('counsellor'),
         timestamp: new Date()
       };
       setMessages(prev => [...prev, errorMessage]);

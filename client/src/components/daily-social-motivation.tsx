@@ -1,10 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Brain, Heart, TrendingUp } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { apiRequest } from "@/lib/queryClient";
 
 export default function DailySocialMotivation() {
-  const { data: motivationData } = useQuery({
+  const { data: motivationData } = useQuery<{ motivation: string }>({
     queryKey: ["/api/social-exposures/daily-motivation"],
+    queryFn: () => apiRequest("GET", "/api/social-exposures/daily-motivation").then(res => res.json()),
     staleTime: 1000 * 60 * 30, // Cache for 30 minutes
   });
 

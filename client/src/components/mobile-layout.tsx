@@ -24,10 +24,10 @@ export default function MobileLayout({ children }: MobileLayoutProps) {
     <div className="max-w-sm mx-auto bg-white min-h-screen shadow-2xl relative overflow-hidden">
       {/* User Menu - Only show when authenticated */}
       {user && (
-        <div className="absolute top-4 right-4 z-50">
+        <div className="absolute top-6 right-4 z-50">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="w-10 h-10 rounded-full bg-white bg-opacity-90 shadow-sm">
+              <Button variant="ghost" size="sm" className="w-10 h-10 rounded-full bg-white bg-opacity-90 shadow-sm hover:bg-opacity-100 transition-all">
                 <User className="w-5 h-5" />
               </Button>
             </DropdownMenuTrigger>

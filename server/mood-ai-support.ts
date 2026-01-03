@@ -188,7 +188,7 @@ export function getMoodSupport(moodEmoji: string): MoodSupport {
   
   // Get the first mood type for the emoji (since each emoji maps to one mood type)
   const moodType = Object.keys(moodCategory)[0];
-  const responses = moodCategory[moodType as keyof typeof moodCategory];
+  const responses = moodCategory[moodType as keyof typeof moodCategory] as MoodSupport[];
   
   // Randomly select one of the responses
   const randomResponse = responses[Math.floor(Math.random() * responses.length)];

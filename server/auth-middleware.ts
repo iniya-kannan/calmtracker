@@ -1,17 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
-import { verifyJWT } from './auth';
+import { verifyJWT } from './google-auth';
 import { storage } from './storage';
+import { User } from "../shared/schema";
 
 interface AuthenticatedRequest extends Request {
-  user?: {
-    id: string;
-    email: string;
-    [key: string]: any;
-  };
+  user?: User; // Use the User type directly
 }
 
 export const authenticateEmailUser = async (
-  req: AuthenticatedRequest,
+  req: Request, // Change req type to Request
   res: Response,
   next: NextFunction
 ) => {
@@ -55,12 +52,7 @@ export const authenticateEmailUser = async (
       }
 
       // Attach user info to request
-      req.user = {
-        id: user.id,
-        email: user.email || '',
-        name: user.name,
-        profileImage: user.profileImage
-      };
+      (req as AuthenticatedRequest).user = user; // Cast req to AuthenticatedRequest and assign user
 
       next();
     } catch (jwtError) {

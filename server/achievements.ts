@@ -1,5 +1,5 @@
 import { storage } from './storage';
-import type { Achievement, InsertAchievement, Activity, NutritionLog, SocialExposure, ThoughtJournal } from '@shared/schema';
+import { Achievement, InsertAchievement, Activity, NutritionLog, SocialExposure, ThoughtJournal } from "../shared/schema";
 
 // Achievement definitions
 const ACHIEVEMENT_DEFINITIONS = [
@@ -362,7 +362,7 @@ export class AchievementService {
 
   private countBalancedMeals(nutritionLogs: NutritionLog[]): number {
     return nutritionLogs.filter(log => {
-      return log.protein >= 2 && log.complexCarbs >= 2 && log.healthyFats >= 2;
+      return (log.protein || 0) >= 2 && (log.complexCarbs || 0) >= 2 && (log.healthyFats || 0) >= 2;
     }).length;
   }
 

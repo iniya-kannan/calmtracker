@@ -7,11 +7,11 @@ const JWT_SECRET = process.env.JWT_SECRET || "your-super-secure-jwt-secret-key-c
 
 // Configure Google OAuth Strategy
 export function configureGoogleAuth() {
-  // Use the exact domain from the environment - updated for current Replit domain format
-  const replitDomain = process.env.REPLIT_DEV_DOMAIN || '3c4542c3-83b5-4cd9-8c60-67bcbb5508fe-00-3aqqb8a3bgmtw.riker.replit.dev';
-  const baseUrl = replitDomain.includes('localhost') 
-    ? `http://${replitDomain}` 
-    : `https://${replitDomain}`;
+  // Use BASE_URL for the callback URL
+  const baseUrl = process.env.BASE_URL || 'https://calmconnect-g7wfxf7cvq-el.a.run.app';
+  if (!process.env.BASE_URL) {
+    console.warn('BASE_URL environment variable is not set. Using default for OAuth callback.');
+  }
 
   console.log('Google OAuth callback URL:', `${baseUrl}/api/auth/google/callback`);
   

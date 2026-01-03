@@ -1,6 +1,15 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { PaymentService } from "./payment-service";
+import { VideoService } from "./video-service";
+import { verifyJWT, generateJWT, generateEmailJWT, generateOTP, sendOTPSMS, hashPhoneNumber, encryptPhoneNumber } from "./auth";
+import authenticateEmailUser from "./auth-middleware";
+import { configureGoogleAuth, generateJWTFromUser } from "./google-auth";
+import passport from "passport";
+import { phoneAuthSchema, otpVerifySchema, insertActivitySchema, insertNutritionLogSchema, insertSocialExposureSchema, insertThoughtJournalSchema, insertEmpathyCheckinSchema, insertCounsellorSchema, insertCounsellingBookingSchema, insertSocialShareSchema } from "../shared/schema";
+import { initializeGeminiWithKey } from "./gemini-ai";
+
 import { registerWearableRoutes } from "./wearable-routes";
 import { analyzeCBTEntry, getInsightSummary, getDetailedAnalysis } from "./ai-analysis";
 import { getPersonalizedGuidance, getPostExerciseFeedback } from "./cbt-ai-guidance";
@@ -8,30 +17,9 @@ import { getMoodSupportWithContext } from "./mood-ai-support";
 import { getPreExposureMotivation, getPostExposureSupport, getDailyExposureMotivation } from "./social-exposure-ai";
 import { geminiAI } from './gemini-ai';
 import { achievementService } from "./achievements";
-import { 
-  insertActivitySchema,
-  insertNutritionLogSchema,
-  insertSocialExposureSchema,
-  insertThoughtJournalSchema,
-  insertEmpathyCheckinSchema,
-  insertCounsellorSchema,
-  insertCounsellingBookingSchema,
-  phoneAuthSchema,
-  otpVerifySchema,
-  insertSocialShareSchema,
-  type Achievement,
-  type InsertAchievement
-} from "@shared/schema";
-import { verifyJWT } from "./auth";
-import authenticateEmailUser from "./auth-middleware";
+import { registerAIStatusRoutes } from './ai-status-routes';
+import wellnessProducts from "./wellness-products";
 import { emailAuthService } from './email-auth';
-import { 
-  emailRegistrationSchema,
-  emailLoginSchema, 
-  emailVerificationSchema 
-} from '@shared/schema';
-import { configureGoogleAuth, generateJWTFromUser } from "./google-auth";
-import passport from "passport";
 
 // Helper function to format journals as conversation
 function formatJournalsAsConversation(journals: any[], weeks: number): string {
@@ -81,8 +69,8 @@ function formatJournalsAsConversation(journals: any[], weeks: number): string {
 
   // Add summary section
   conversation += `## Summary\n\n`;
-  conversation += `This document contains your thought journal entries from the past ${weeks} week${weeks > 1 ? 's' : ''}. `;
-  conversation += `Each entry represents a moment of self-reflection using Cognitive Behavioral Therapy (CBT) techniques. `;
+  conversation += `This document contains your thought journal entries from the past ${weeks} week${weeks > 1 ? 's' : ''}. `; 
+  conversation += `Each entry represents a moment of self-reflection using Cognitive Behavioral Therapy (CBT) techniques. `; 
   conversation += `You can see your journey of challenging negative thoughts and working toward more balanced thinking patterns.\n\n`;
   conversation += `Remember: This is your personal growth journey. Each entry shows your commitment to understanding and improving your mental well-being.\n\n`;
   conversation += `Keep up the excellent work! 🌱`;
@@ -92,6 +80,38 @@ function formatJournalsAsConversation(journals: any[], weeks: number): string {
 
 export async function registerRoutes(app: Express): Promise<Server> {
   const httpServer = createServer(app);
+
+  // Simple health check endpoint
+  app.get("/api/health", (req, res) => {
+    res.json({
+      status: "ok", 
+      timestamp: new Date().toISOString(),
+      environment: process.env.NODE_ENV || 'development'
+    });
+  });
+
+  // Error reporting endpoint
+  app.post("/api/error-report", (req, res) => {
+    try {
+      const { type, message, timestamp, userAgent, url } = req.body;
+      
+      console.log('=== REFRESH ERROR REPORT ===');
+      console.log('Type:', type);
+      console.log('Message:', message);
+      console.log('Timestamp:', timestamp);
+      console.log('User Agent:', userAgent);
+      console.log('URL:', url);
+      console.log('============================');
+      
+      // You could also store this in a database for monitoring
+      // await storage.logError({ type, message, timestamp, userAgent, url });
+      
+      res.json({ success: true, message: 'Error reported successfully' });
+    } catch (error) {
+      console.error('Error reporting failed:', error);
+      res.status(500).json({ success: false, message: 'Failed to report error' });
+    }
+  });
 
   // Configure Google OAuth only if credentials are available
   if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
@@ -104,7 +124,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         passport.authenticate("google", { scope: ["profile", "email"] })
       );
     } catch (error) {
-      console.warn("Google OAuth configuration failed:", error);
+      console.warn("Google OAuth configuration failed:", error instanceof Error ? error.message : 'Unknown error');
     }
   } else {
     console.log("Google OAuth credentials not configured - skipping Google OAuth setup");
@@ -138,16 +158,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   }
 
   // Get current user route (for both Google OAuth and email auth)
-  app.get("/api/auth/user", verifyJWT, async (req: any, res) => {
+  app.get("/api/auth/user", authenticateEmailUser, async (req: any, res) => {
     try {
-      const userId = req.user?.id;
-      if (!userId) {
-        return res.status(401).json({ error: "User not found in token" });
-      }
-
-      const user = await storage.getUser(userId);
+      const user = req.user;
       if (!user) {
-        return res.status(404).json({ error: "User not found" });
+        return res.status(401).json({ error: "User not found in token" });
       }
 
       // Return safe user data
@@ -156,7 +171,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         email: user.email,
         name: user.name,
         profileImage: user.profileImage,
-        isVerified: user.isVerified,
+        isVerified: user.emailVerified,
         authProvider: user.authProvider
       });
     } catch (error) {
@@ -200,11 +215,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(500).json({ message: "Failed to send OTP" });
       }
 
-      res.json({ 
+      res.json({
         message: "OTP sent successfully",
         otpSent: true,
         // In development, include OTP for testing
-        ...(process.env.NODE_ENV === 'development' && { otpCode })
+        ...(process.env.NODE_ENV === 'development' && {otpCode })
       });
     } catch (error) {
       console.error("Send OTP error:", error);
@@ -275,7 +290,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         valid: true,
         user: {
           id: user.id,
-          phoneNumber: decoded.phoneNumber.replace(/(.{3}).*(.{4})/, '$1****$2'),
+          phoneNumber: decoded.phoneNumber?.replace(/(.{3}).*(.{4})/, '$1****$2') || 'Unknown',
           name: user.name,
           isVerified: user.isVerified,
         },
@@ -305,7 +320,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: 'User not found or not verified' });
     }
 
-    req.user = { id: user.id, phoneNumber: decoded.phoneNumber };
+    req.user = { id: user.id, phoneNumber: decoded.phoneNumber || '' };
     next();
   };
 
@@ -417,7 +432,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         validatedData.emotionIntensity
       );
       
-      res.status(201).json({ 
+      res.status(201).json({
         journal, 
         analysis 
       });
@@ -522,13 +537,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // CBT Exercise AI Guidance
   app.post("/api/cbt-exercises/guidance", authenticateUser, async (req: any, res) => {
+    let exerciseType: string = ''; // Initialize exerciseType
+    let currentMood: string | undefined;
+    let anxietyLevel: number | undefined;
+    let userState: any;
     try {
-      const { exerciseType, currentMood, anxietyLevel } = req.body;
+      ({ exerciseType, currentMood, anxietyLevel } = req.body);
       
       // Get user's recent thought journals and exercise history
       const recentJournals = await storage.getThoughtJournals(req.user.id);
       
-      const userState = {
+      userState = {
         currentMood: currentMood || "neutral",
         anxietyLevel: anxietyLevel || 5,
         exerciseHistory: [], // Could be extended to track exercise history
@@ -737,6 +756,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/counsellors/:id/availability", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const availability = await storage.getCounsellorTimeSlots(id);
+      if (!availability) {
+        return res.status(404).json({ message: "Availability not found for this counsellor" });
+      }
+      res.json(availability);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch availability" });
+    }
+  });
+
   app.post("/api/counsellors", async (req, res) => {
     try {
       const validatedData = insertCounsellorSchema.parse(req.body);
@@ -747,8 +779,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Debug endpoint to test authentication
+  app.get("/api/debug/auth", authenticateEmailUser, async (req: any, res) => {
+    res.json({ 
+      message: "Authentication successful", 
+      user: req.user,
+      headers: req.headers.authorization ? "Authorization header present" : "No authorization header"
+    });
+  });
+
   // Counselling Bookings
-  app.get("/api/counselling-bookings", authenticateUser, async (req: any, res) => {
+  app.get("/api/counselling-bookings", authenticateEmailUser, async (req: any, res) => {
     try {
       const bookings = await storage.getCounsellingBookings(req.user.id);
       res.json(bookings);
@@ -757,12 +798,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/counselling-bookings", authenticateUser, async (req: any, res) => {
+  app.post("/api/counselling-bookings", authenticateEmailUser, async (req: any, res) => {
     try {
-      const validatedData = insertCounsellingBookingSchema.parse({
+      console.log('Booking request body:', req.body);
+      const bookingData = {
         ...req.body,
-        userId: req.user.id
-      });
+        userId: req.user.id,
+        // Convert ISO string back to Date object for validation
+        appointmentDate: new Date(req.body.appointmentDate)
+      };
+      console.log('Booking data with userId:', bookingData);
+      
+      const validatedData = insertCounsellingBookingSchema.parse(bookingData);
 
       // Calculate total cost based on counsellor's rate and session duration
       const counsellor = await storage.getCounsellor(validatedData.counsellorId);
@@ -780,11 +827,105 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       res.status(201).json(booking);
     } catch (error) {
-      res.status(400).json({ message: "Invalid booking data" });
+      console.error('Booking validation error:', error);
+      res.status(400).json({ message: "Invalid booking data", error: error.message });
     }
   });
 
-  app.patch("/api/counselling-bookings/:id", authenticateUser, async (req: any, res) => {
+  app.post("/api/bookings/:bookingId/create-payment", authenticateEmailUser, async (req: any, res) => {
+    try {
+      const { bookingId } = req.params;
+      const booking = await storage.getBooking(bookingId); // You'll need to create getBooking in storage.ts
+
+      if (!booking || booking.userId !== req.user.id) {
+        return res.status(404).json({ message: "Booking not found" });
+      }
+
+      const options = {
+        amount: parseFloat(booking.totalCost) * 100, // Amount in paise
+        currency: "INR",
+        receipt: booking.id,
+        notes: {
+          bookingId: booking.id,
+          userId: booking.userId,
+          counsellorId: booking.counsellorId,
+        },
+      };
+
+      const order = await PaymentService.createOrder(options);
+
+      res.json({ ...order, key: process.env.RAZORPAY_KEY_ID });
+
+    } catch (error) {
+      console.error("Create payment error:", error);
+      res.status(500).json({ message: "Failed to create payment order" });
+    }
+  });
+
+  app.post("/api/payments/verify", authenticateUser, async (req: any, res) => {
+    try {
+      const { razorpay_order_id, razorpay_payment_id, razorpay_signature, bookingId } = req.body;
+
+      const isValid = PaymentService.verifyPayment(razorpay_order_id, razorpay_payment_id, razorpay_signature);
+
+      if (isValid) {
+        await storage.updateCounsellingBooking(bookingId, { status: 'confirmed' });
+        res.json({ success: true, message: "Payment successful and booking confirmed." });
+      } else {
+        res.status(400).json({ success: false, message: "Invalid payment signature." });
+      }
+    } catch (error) {
+      console.error("Verify payment error:", error);
+      res.status(500).json({ message: "Failed to verify payment" });
+    }
+  });
+
+  // Video Conferencing
+  app.post("/api/video/token", authenticateEmailUser, async (req: any, res) => {
+    try {
+      const { bookingId } = req.body;
+      const userId = req.user.id;
+
+      if (!bookingId) {
+        return res.status(400).json({ message: "Booking ID is required" });
+      }
+
+      const booking = await storage.getBooking(bookingId);
+
+      if (!booking) {
+        return res.status(404).json({ message: "Booking not found" });
+      }
+
+      // Security check: For now, only the user who booked can join.
+      // A future improvement would be to link counsellors to users.
+      if (booking.userId !== userId) {
+        return res.status(403).json({ message: "You are not authorized to join this call" });
+      }
+
+      // Check if booking is confirmed
+      if (booking.status !== 'confirmed') {
+        return res.status(403).json({ message: "Booking is not confirmed." });
+      }
+
+      // Optional: Check if the call is happening now
+      // const now = new Date();
+      // const appointmentTime = new Date(booking.appointmentDate);
+      // const timeDiff = Math.abs(now.getTime() - appointmentTime.getTime()) / (1000 * 60);
+      // if (timeDiff > 30) { // Only allow joining within 30 mins of the appointment
+      //   return res.status(403).json({ message: "It is not time for this appointment yet." });
+      // }
+
+      const token = VideoService.generateToken(userId, bookingId);
+
+      res.json({ token });
+
+    } catch (error) {
+      console.error("Video token error:", error);
+      res.status(500).json({ message: "Failed to generate video token" });
+    }
+  });
+
+  app.patch("/api/counselling-bookings/:id", authenticateEmailUser, async (req: any, res) => {
     try {
       const { id } = req.params;
       const booking = await storage.updateCounsellingBooking(id, req.body);
@@ -814,7 +955,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     } catch (error) {
       console.error('Registration route error:', error);
-      res.status(500).json({ 
+      res.status(500).json({
         success: false, 
         message: 'Registration failed. Please try again.' 
       });
@@ -833,7 +974,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     } catch (error) {
       console.error('Login route error:', error);
-      res.status(500).json({ 
+      res.status(500).json({
         success: false, 
         message: 'Login failed. Please try again.' 
       });
@@ -852,7 +993,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     } catch (error) {
       console.error('Email verification route error:', error);
-      res.status(500).json({ 
+      res.status(500).json({
         success: false, 
         message: 'Email verification failed. Please try again.' 
       });
@@ -872,7 +1013,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     } catch (error) {
       console.error('Resend verification route error:', error);
-      res.status(500).json({ 
+      res.status(500).json({
         success: false, 
         message: 'Failed to resend verification code. Please try again.' 
       });
@@ -891,9 +1032,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error) {
       console.error('User profile route error:', error);
-      res.status(500).json({ 
+      res.status(500).json({
         success: false, 
-        message: 'Failed to fetch user profile' 
+        message: 'Failed to fetch user profile'
       });
     }
   });
@@ -972,13 +1113,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const user = await storage.getUser(req.user.id);
-      const shareText = achievementService.generateShareText(achievement, user?.name);
+      const shareText = achievementService.generateShareText(achievement, user?.name || 'User');
       
       res.json({ shareText, achievement });
     } catch (error) {
       res.status(500).json({ message: "Failed to generate share text" });
     }
   });
+
+  // Test AI endpoint with embedded API key
+  app.post("/api/test-ai", authenticateUser, async (req: any, res) => {
+    try {
+      const { message, apiKey } = req.body;
+      
+      if (!message) {
+        return res.status(400).json({ message: "Message is required" });
+      }
+      
+      const { model: geminiModel } = initializeGeminiWithKey(apiKey);
+      const result = await geminiModel.generateContent(message);
+      const response = await result.response;
+      
+      res.json({
+        success: true, 
+        response: response.text(),
+        source: 'direct-ai'
+      });
+    } catch (error) {
+      console.error('Test AI error:', error);
+      res.status(500).json({
+        success: false, 
+        message: error instanceof Error ? error.message : 'Unknown error',
+        fallback: "I'm experiencing technical difficulties, but your message is important."
+      });
+    }
+  });
+
+  // Register AI Status Routes
+  registerAIStatusRoutes(app);
+
+  // Wellness Products (Affiliate Model)
+  app.use("/api/wellness-products", wellnessProducts);
 
   return httpServer;
 }

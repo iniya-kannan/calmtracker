@@ -1,6 +1,6 @@
 // Google Gemini AI analysis for CBT thought journal entries
 import { geminiAI } from './gemini-ai';
-import type { ThoughtJournal } from "@shared/schema";
+import type { ThoughtJournal } from "../shared/schema";
 
 interface CognitiveDistortion {
   name: string;

@@ -69,13 +69,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsLoading(false);
         return true;
       } else {
+        // If the token is invalid, log out the user
+        console.log('Auth check failed - token may be expired');
         logout();
         setIsLoading(false);
         return false;
       }
     } catch (error) {
       console.error('Auth check failed:', error);
-      logout();
+      // Don't immediately logout on network errors
       setIsLoading(false);
       return false;
     }

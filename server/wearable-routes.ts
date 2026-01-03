@@ -1,6 +1,7 @@
 import { Express } from 'express';
 import { storage } from './storage';
 import { verifyJWT } from './auth';
+import { WearableDeviceManager } from './wearable-integrations';
 
 // Middleware to authenticate JWT tokens
 const authenticateJWT = (req: any, res: any, next: any) => {
@@ -19,8 +20,7 @@ const authenticateJWT = (req: any, res: any, next: any) => {
   req.user = decoded;
   next();
 };
-import { WearableDeviceManager } from './wearable-integrations';
-import { insertWearableDeviceSchema } from '@shared/schema';
+import { InsertWearableDevice, WearableDevice, SleepData, HeartRateData } from "../shared/schema";
 
 const wearableManager = new WearableDeviceManager();
 

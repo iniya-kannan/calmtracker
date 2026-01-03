@@ -176,7 +176,7 @@ export default function Counselling() {
                   <CardContent className="p-6">
                     <div className="flex items-start space-x-4">
                       <Avatar className="w-16 h-16">
-                        <AvatarImage src={counsellor.profileImage} alt={counsellor.name} />
+                        <AvatarImage src={counsellor.profileImage || ''} alt={counsellor.name} />
                         <AvatarFallback className="bg-purple-100 text-purple-600 text-lg font-semibold">
                           {counsellor.name.split(' ').map(n => n[0]).join('')}
                         </AvatarFallback>
@@ -258,7 +258,7 @@ export default function Counselling() {
             <div className="space-y-4">
               <div className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg">
                 <Avatar className="w-12 h-12">
-                  <AvatarImage src={selectedCounsellor.profileImage} alt={selectedCounsellor.name} />
+                  <AvatarImage src={selectedCounsellor.profileImage || ''} alt={selectedCounsellor.name} />
                   <AvatarFallback className="bg-purple-100 text-purple-600">
                     {selectedCounsellor.name.split(' ').map(n => n[0]).join('')}
                   </AvatarFallback>

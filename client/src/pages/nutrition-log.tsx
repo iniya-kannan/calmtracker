@@ -113,12 +113,12 @@ export default function NutritionLog() {
                 </CardHeader>
                 <CardContent>
                   <div className="grid grid-cols-2 gap-2 mb-3">
-                    {log.protein > 0 && <Badge variant="secondary">Protein: {log.protein}/3</Badge>}
-                    {log.complexCarbs > 0 && <Badge variant="secondary">Carbs: {log.complexCarbs}/3</Badge>}
-                    {log.healthyFats > 0 && <Badge variant="secondary">Fats: {log.healthyFats}/3</Badge>}
-                    {log.omega3 > 0 && <Badge variant="secondary">Omega-3: {log.omega3}/3</Badge>}
-                    {log.magnesium > 0 && <Badge variant="secondary">Magnesium: {log.magnesium}/3</Badge>}
-                    {log.bVitamins > 0 && <Badge variant="secondary">B-Vitamins: {log.bVitamins}/3</Badge>}
+                    {(log.protein || 0) > 0 && <Badge variant="secondary">Protein: {log.protein}/3</Badge>}
+                    {(log.complexCarbs || 0) > 0 && <Badge variant="secondary">Carbs: {log.complexCarbs}/3</Badge>}
+                    {(log.healthyFats || 0) > 0 && <Badge variant="secondary">Fats: {log.healthyFats}/3</Badge>}
+                    {(log.omega3 || 0) > 0 && <Badge variant="secondary">Omega-3: {log.omega3}/3</Badge>}
+                    {(log.magnesium || 0) > 0 && <Badge variant="secondary">Magnesium: {log.magnesium}/3</Badge>}
+                    {(log.bVitamins || 0) > 0 && <Badge variant="secondary">B-Vitamins: {log.bVitamins}/3</Badge>}
                   </div>
                   {log.notes && (
                     <p className="text-sm text-gray-700 bg-gray-50 rounded-lg p-2">

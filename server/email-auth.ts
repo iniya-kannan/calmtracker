@@ -9,7 +9,7 @@ import {
   type EmailRegistration,
   type EmailLogin,
   type EmailVerification 
-} from '@shared/schema';
+} from '../shared/schema';
 
 const SALT_ROUNDS = 12;
 

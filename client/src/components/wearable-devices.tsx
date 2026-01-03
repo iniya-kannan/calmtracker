@@ -25,17 +25,15 @@ export default function WearableDevices() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: devices = [], isLoading } = useQuery({
+  const { data: devices = [], isLoading } = useQuery<WearableDevice[]>({
     queryKey: ['/api/wearables'],
+    queryFn: () => apiRequest("GET", '/api/wearables').then(res => res.json()),
   });
 
   const connectMutation = useMutation({
     mutationFn: async (deviceType: string) => {
-      const response = await apiRequest('/api/wearables/connect', {
-        method: 'POST',
-        body: { deviceType }
-      });
-      return response;
+      const response = await apiRequest("POST", '/api/wearables/connect', { deviceType });
+      return response.json();
     },
     onSuccess: (data) => {
       // Open OAuth window
@@ -65,9 +63,7 @@ export default function WearableDevices() {
 
   const syncMutation = useMutation({
     mutationFn: async (deviceId: string) => {
-      return await apiRequest(`/api/wearables/${deviceId}/sync`, {
-        method: 'POST'
-      });
+      return await apiRequest("POST", `/api/wearables/${deviceId}/sync`);
     },
     onSuccess: () => {
       toast({
@@ -87,9 +83,7 @@ export default function WearableDevices() {
 
   const disconnectMutation = useMutation({
     mutationFn: async (deviceId: string) => {
-      return await apiRequest(`/api/wearables/${deviceId}`, {
-        method: 'DELETE'
-      });
+      return await apiRequest("DELETE", `/api/wearables/${deviceId}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['/api/wearables'] });

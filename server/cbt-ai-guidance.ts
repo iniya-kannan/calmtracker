@@ -288,7 +288,11 @@ export function getPostExerciseFeedback(
   suggestions: string[];
   nextSteps: string[];
 } {
-  const feedback = {
+  const feedback: {
+  encouragement: string[];
+  suggestions: string[];
+  nextSteps: string[];
+} = {
     encouragement: [],
     suggestions: [],
     nextSteps: []

@@ -12,8 +12,12 @@ export async function apiRequest(
   url: string,
   data?: unknown | undefined,
 ): Promise<Response> {
-  const token = localStorage.getItem('auth_token');
+  const token = localStorage.getItem('auth_token') || localStorage.getItem('authToken');
   const headers: Record<string, string> = {};
+  
+  // Debug logging
+  console.log('apiRequest - Token found:', !!token);
+  console.log('apiRequest - Method:', method, 'URL:', url);
   
   if (data) {
     headers["Content-Type"] = "application/json";
@@ -21,6 +25,9 @@ export async function apiRequest(
   
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
+    console.log('apiRequest - Authorization header set');
+  } else {
+    console.log('apiRequest - No token found in localStorage');
   }
 
   const fetchOptions: RequestInit = {
@@ -53,14 +60,29 @@ export const getQueryFn: <T>(options: {
 }) => QueryFunction<T> =
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
-    const token = localStorage.getItem('auth_token');
+    const token = localStorage.getItem('auth_token') || localStorage.getItem('authToken');
     const headers: Record<string, string> = {};
     
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
 
-    const res = await fetch(queryKey.join("/") as string, {
+    // Handle query parameters properly
+    let url = queryKey[0] as string;
+    if (queryKey.length > 1) {
+      const params = new URLSearchParams();
+      for (let i = 1; i < queryKey.length; i += 2) {
+        if (queryKey[i + 1] !== undefined) {
+          params.append(queryKey[i] as string, queryKey[i + 1] as string);
+        }
+      }
+      const queryString = params.toString();
+      if (queryString) {
+        url += `?${queryString}`;
+      }
+    }
+
+    const res = await fetch(url, {
       headers,
       credentials: "include",
     });
@@ -69,11 +91,10 @@ export const getQueryFn: <T>(options: {
       return null;
     }
 
-    // If unauthorized, clear token and redirect to login
-    if (res.status === 401 && token) {
-      localStorage.removeItem('auth_token');
-      localStorage.removeItem('user_data');
-      window.location.href = '/login';
+    // Don't automatically redirect on 401 - let the auth context handle it
+    // This prevents infinite loops during page refresh
+    if (res.status === 401) {
+      throw new Error('Unauthorized');
     }
 
     await throwIfResNotOk(res);
@@ -86,8 +107,9 @@ export const queryClient = new QueryClient({
       queryFn: getQueryFn({ on401: "throw" }),
       refetchInterval: false,
       refetchOnWindowFocus: false,
-      staleTime: Infinity,
-      retry: false,
+      staleTime: 5 * 60 * 1000, // 5 minutes
+      retry: 3,
+      retryDelay: 1000,
     },
     mutations: {
       retry: false,

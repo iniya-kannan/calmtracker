@@ -15,7 +15,8 @@ $Yellow = "Yellow"
 
 # Configuration
 $ServiceName = "calmconnect"
-$ImageName = "gcr.io/$ProjectId/$ServiceName"
+$Tag = Get-Date -Format "yyyyMMdd-HHmmss"
+$ImageName = "gcr.io/$ProjectId/$ServiceName:$Tag"
 
 Write-Host "🚀 CalmConnect GCP Deployment Script" -ForegroundColor $Green
 Write-Host "==================================" -ForegroundColor $Green
@@ -51,23 +52,18 @@ gcloud services enable run.googleapis.com
 gcloud services enable containerregistry.googleapis.com
 
 # Build and push the Docker image
-Write-Host "🐳 Building and pushing Docker image..." -ForegroundColor $Yellow
-docker build -t $ImageName .
+Write-Host "🐳 Building Docker image..." -ForegroundColor $Yellow
+$BuildTime = Measure-Command { docker build -t $ImageName . }
+Write-Host "✅ Docker build completed in $($BuildTime.TotalSeconds) seconds" -ForegroundColor $Green
+
 Write-Host "📤 Pushing image to Container Registry..." -ForegroundColor $Yellow
-docker push $ImageName
+$PushTime = Measure-Command { docker push $ImageName }
+Write-Host "✅ Docker push completed in $($PushTime.TotalSeconds) seconds" -ForegroundColor $Green
 
 # Deploy to Cloud Run
 Write-Host "🚀 Deploying to Cloud Run..." -ForegroundColor $Yellow
-gcloud run deploy $ServiceName `
-    --image $ImageName `
-    --platform managed `
-    --region $Region `
-    --allow-unauthenticated `
-    --port 8080 `
-    --memory 1Gi `
-    --cpu 1 `
-    --max-instances 10 `
-    --set-env-vars NODE_ENV=production
+$DeployTime = Measure-Command { gcloud run deploy $ServiceName --image $ImageName --platform managed --region $Region --allow-unauthenticated --port 8080 --memory 1Gi --cpu 1 --max-instances 10 --set-env-vars NODE_ENV=production }
+Write-Host "✅ Cloud Run deployment completed in $($DeployTime.TotalSeconds) seconds" -ForegroundColor $Green
 
 # Get the service URL
 $ServiceUrl = gcloud run services describe $ServiceName --region=$Region --format='value(status.url)'

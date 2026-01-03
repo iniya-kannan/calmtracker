@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { Activity, Apple, Users, Brain, Plus, Heart, Trophy, CheckCircle, TrendingUp } from "lucide-react";
-import type { Activity as ActivityType, NutritionLog, SocialExposure } from "@shared/schema";
+import { Activity, Apple, Users, Brain, Plus, Heart, Trophy, CheckCircle, TrendingUp, Video } from "lucide-react";
+import type { Activity as ActivityType, NutritionLog, SocialExposure, CounsellingBookingWithCounsellor } from "@shared/schema";
 import MobileLayout from "@/components/mobile-layout";
 import BottomNavigation from "@/components/bottom-navigation";
 import MoodSelector from "@/components/mood-selector";
+import { useAuth } from "@/contexts/auth-context";
+import { Button } from "@/components/ui/button";
 
 
 // Mock user ID for demo
@@ -13,6 +15,7 @@ const USER_ID = "demo-user";
 
 export default function Dashboard() {
   const [selectedMood, setSelectedMood] = useState<string>();
+  const { user } = useAuth();
 
   const { data: activities } = useQuery<ActivityType[]>({
     queryKey: ["/api/activities"],
@@ -25,6 +28,20 @@ export default function Dashboard() {
   const { data: socialExposures } = useQuery<SocialExposure[]>({
     queryKey: ["/api/social-exposures"],
   });
+
+  const { data: bookings } = useQuery<CounsellingBookingWithCounsellor[]>({
+    queryKey: ["/api/counselling-bookings"],
+    enabled: !!user,
+  });
+
+  const upcomingAppointments = bookings?.filter(b => b.status === 'confirmed') || [];
+
+  const isJoinable = (appointmentDate: string) => {
+    const now = new Date();
+    const appointment = new Date(appointmentDate);
+    const diffMinutes = (appointment.getTime() - now.getTime()) / (1000 * 60);
+    return diffMinutes <= 15 && diffMinutes > -60; // Joinable 15 mins before and up to 60 mins after
+  };
 
   const todayActivities = activities?.filter(
     activity => new Date(activity.createdAt).toDateString() === new Date().toDateString()
@@ -41,13 +58,12 @@ export default function Dashboard() {
     <MobileLayout>
       {/* Header */}
       <header className="gradient-bg text-white p-6 pb-8">
-        <div className="flex items-center justify-between mb-4">
+        <div className="mb-4">
           <div>
-            <h1 className="text-xl font-semibold">Good morning, Sarah</h1>
+            <h1 className="text-xl font-semibold">
+              Good morning, {user?.name || 'there'}
+            </h1>
             <p className="text-blue-100 text-sm">How are you feeling today?</p>
-          </div>
-          <div className="w-10 h-10 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
-            <Users className="w-5 h-5 text-white" />
           </div>
         </div>
         
@@ -105,6 +121,29 @@ export default function Dashboard() {
           </div>
         </section>
 
+        {/* Upcoming Appointments */}
+        {upcomingAppointments.length > 0 && (
+          <section className="bg-white rounded-2xl p-5 mb-6 card-shadow animate-fade-in">
+            <h2 className="text-lg font-semibold mb-4 text-gray-800">Upcoming Appointments</h2>
+            <div className="space-y-4">
+              {upcomingAppointments.map(booking => (
+                <div key={booking.id} className="bg-gray-50 p-4 rounded-lg flex items-center justify-between">
+                  <div>
+                    <p className="font-semibold">{booking.counsellorName || 'Counselling Session'}</p>
+                    <p className="text-sm text-gray-600">{new Date(booking.appointmentDate).toLocaleString()}</p>
+                  </div>
+                  <Link href={`/video-call/${booking.id}`}>
+                    <Button disabled={!isJoinable(new Date(booking.appointmentDate).toISOString())}>
+                      <Video className="w-4 h-4 mr-2" />
+                      Join Call
+                    </Button>
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Quick Actions */}
         <section className="mb-6">
           <h2 className="text-lg font-semibold mb-4 text-gray-800">Quick Actions</h2>
@@ -150,6 +189,14 @@ export default function Dashboard() {
               <p className="text-xs text-white opacity-90">Track milestones</p>
             </Link>
 
+            <Link href="/counselling" className="bg-white rounded-2xl p-4 card-shadow text-left hover:scale-105 transition-transform block">
+              <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center mb-3">
+                <Video className="text-purple-600 w-6 h-6" />
+              </div>
+              <h3 className="font-medium text-gray-800 mb-1">Counselling</h3>
+              <p className="text-xs text-gray-600">Book sessions</p>
+            </Link>
+
             <Link href="/progress" className="bg-white rounded-2xl p-4 card-shadow text-left hover:scale-105 transition-transform block">
               <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center mb-3">
                 <TrendingUp className="text-blue-600 w-6 h-6" />
@@ -172,7 +219,7 @@ export default function Dashboard() {
             <div className="flex items-end justify-between h-16">
               {Array.from({ length: 7 }).map((_, index) => {
                 const activity = weeklyActivities[index];
-                const height = activity ? Math.max(activity.duration / 2, 10) : 10;
+                const height = activity ? Math.max((activity.duration || 0) / 2, 10) : 10;
                 const hasActivity = !!activity;
                 
                 return (

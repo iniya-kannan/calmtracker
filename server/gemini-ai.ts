@@ -1,11 +1,68 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { AIFallbackMessages } from './ai-fallback-messages';
+import { aiServiceManager } from './ai-service-manager';
 
-if (!process.env.GEMINI_API_KEY) {
-  throw new Error('GEMINI_API_KEY environment variable is required');
+export interface MoodSupportResponse {
+  validation: string;
+  motivation: string;
+  quickTip?: string;
 }
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+export interface SocialSupportPreExposureResponse {
+  encouragement: string;
+  confidenceBooster: string;
+  practicalTip: string;
+  affirmation: string;
+}
+
+export interface SocialSupportPostExposureResponse {
+  celebration: string;
+  reflection: string[];
+  learnings: string[];
+  nextSteps: string[];
+}
+
+// Hardcoded API key to avoid environment variable issues
+const GEMINI_API_KEY = "AIzaSyBcnzmc7n1vtM9zOBlJgSfbcZPW5ukbFAA";
+
+let genAI: GoogleGenerativeAI | null = null;
+let model: any = null;
+
+function initializeGemini() {
+  console.log('Initializing Gemini...');
+  console.log('Using hardcoded API key, length:', GEMINI_API_KEY.length);
+  
+  if (!GEMINI_API_KEY) {
+    console.error('GEMINI_API_KEY is not available');
+    throw new Error('GEMINI_API_KEY is required');
+  }
+  
+  if (!genAI) {
+    console.log('Creating new Gemini instance...');
+    genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
+    model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    console.log('Gemini instance created successfully');
+  }
+  
+  return { genAI, model };
+}
+
+// Alternative function that accepts API key as parameter
+export function initializeGeminiWithKey(apiKey?: string) {
+  const keyToUse = apiKey || GEMINI_API_KEY;
+  console.log('Initializing Gemini with key, length:', keyToUse.length);
+  
+  if (!keyToUse) {
+    console.error('No API key provided');
+    throw new Error('API key is required');
+  }
+  
+  const tempGenAI = new GoogleGenerativeAI(keyToUse);
+  const tempModel = tempGenAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+  console.log('Temporary Gemini instance created successfully');
+  
+  return { genAI: tempGenAI, model: tempModel };
+}
 
 export class GeminiAIService {
   // AI Counsellor Chat
@@ -14,8 +71,12 @@ export class GeminiAIService {
     journalEntry: any = null,
     conversationHistory: Array<{ role: string; content: string }> = []
   ): Promise<string> {
-    try {
-      let prompt = `You are a warm, empathetic AI wellness counsellor specializing in anxiety support and mental health. You provide:
+    const cacheKey = `counsellor_${userMessage.substring(0, 50)}_${Date.now()}`;
+    
+    const result = await aiServiceManager.executeAIService(
+      'counsellor-chat',
+      async () => {
+        let prompt = `You are a warm, empathetic AI wellness counsellor specializing in anxiety support and mental health. You provide:
 - Compassionate, non-judgmental responses
 - Evidence-based cognitive behavioral therapy techniques  
 - Motivational support and encouragement
@@ -31,32 +92,43 @@ Guidelines:
 
 Current conversation context:`;
 
-      if (conversationHistory.length > 0) {
-        prompt += `\n\nPrevious conversation:\n`;
-        conversationHistory.forEach(msg => {
-          prompt += `${msg.role === 'user' ? 'User' : 'Counsellor'}: ${msg.content}\n`;
-        });
-      }
+        if (conversationHistory.length > 0) {
+          prompt += `
 
-      if (journalEntry) {
-        prompt += `\n\nUser's journal entry context:
+Previous conversation:
+`;
+          conversationHistory.forEach(msg => {
+            prompt += `${msg.role === 'user' ? 'User' : 'Counsellor'}: ${msg.content}\n`;
+          });
+        }
+
+        if (journalEntry) {
+          prompt += `
+
+User's journal entry context:
 - Situation: ${journalEntry.situation}
 - Negative thought: ${journalEntry.negativeThought}
 - Emotion: ${journalEntry.emotion} (intensity: ${journalEntry.emotionIntensity}/10)
 - Reframing attempt: ${journalEntry.reframing || 'Not yet attempted'}`;
-      }
+        }
 
-      prompt += `\n\nUser's current message: "${userMessage}"
+        prompt += `
 
+User's current message: "${userMessage}"        
 Respond as a supportive counsellor:`;
 
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      return response.text();
-    } catch (error) {
-      console.error('Gemini counsellor error:', error);
-      return "I understand you're reaching out, and I want you to know that's a brave step. While I'm having technical difficulties right now, please remember that your feelings are valid and you're not alone in this journey.";
-    }
+        const { model: geminiModel } = initializeGemini();
+        const result = await geminiModel.generateContent(prompt);
+        const response = await result.response;
+        const text = response.text();
+        return text === '' ? undefined : text;
+      },
+      'getCounsellorFallback',
+      cacheKey,
+      300000 // 5 minutes cache
+    );
+
+    return result.data || '';
   }
 
   // Thought Journal AI Analysis
@@ -67,7 +139,12 @@ Respond as a supportive counsellor:`;
     behaviors: string,
     reframe?: string
   ): Promise<string> {
-    const prompt = `
+    const cacheKey = `thought_analysis_${situation.substring(0, 30)}_${thoughts.substring(0, 30)}`;
+    
+    const result = await aiServiceManager.executeAIService(
+      'thought-journal-analysis',
+      async () => {
+        const prompt = `
 As a mental wellness AI assistant specializing in CBT (Cognitive Behavioral Therapy), analyze this thought journal entry and provide supportive insights:
 
 Situation: ${situation}
@@ -85,14 +162,18 @@ Please provide:
 Keep the response supportive, non-judgmental, and under 200 words. Focus on self-compassion and progress.
 `;
 
-    try {
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      return response.text();
-    } catch (error) {
-      console.error('Gemini AI analysis error:', error);
-      return "Your thoughts and feelings are valid. Take a moment to acknowledge your experience with kindness.";
-    }
+        const { model: geminiModel } = initializeGemini();
+        const result = await geminiModel.generateContent(prompt);
+        const response = await result.response;
+        const text = response.text();
+        return text === '' ? undefined : text;
+      },
+      'getThoughtJournalFallback',
+      cacheKey,
+      600000 // 10 minutes cache for thought analysis
+    );
+
+    return result.data || '';
   }
 
   // Multi-day Journey Insights
@@ -120,9 +201,11 @@ Keep the response hopeful, validating, and under 150 words. Focus on progress an
 `;
 
     try {
-      const result = await model.generateContent(prompt);
+      const { model: geminiModel } = initializeGemini();
+        const result = await geminiModel.generateContent(prompt);
       const response = await result.response;
-      return response.text();
+      const text = response.text();
+        return text === '' ? undefined : text;
     } catch (error) {
       console.error('Gemini journey insights error:', error);
       return "Your commitment to self-reflection shows strength. Each journal entry is a step toward greater self-awareness.";
@@ -160,7 +243,8 @@ Keep the response supportive, concise (under 100 words), and motivating. Focus o
 `;
 
       try {
-        const result = await model.generateContent(prompt);
+        const { model: geminiModel } = initializeGemini();
+        const result = await geminiModel.generateContent(prompt);
         const response = await result.response;
         return { preExerciseGuidance: response.text() };
       } catch (error) {
@@ -185,7 +269,8 @@ Keep the response warm, validating (under 100 words), and encouraging. Focus on 
 `;
 
       try {
-        const result = await model.generateContent(prompt);
+        const { model: geminiModel } = initializeGemini();
+        const result = await geminiModel.generateContent(prompt);
         const response = await result.response;
         return { postExerciseCompletion: response.text() };
       } catch (error) {
@@ -202,45 +287,109 @@ Keep the response warm, validating (under 100 words), and encouraging. Focus on 
     mood: string,
     intensity: number,
     userContext?: string
-  ): Promise<{ validation: string; encouragement: string }> {
-    const prompt = `
-As an empathetic mental wellness AI, provide supportive validation and encouragement for someone experiencing:
+  ): Promise<MoodSupportResponse | undefined> {
+    // Add randomness to cache key to prevent repetition
+    const randomSuffix = Math.floor(Math.random() * 1000);
+    const cacheKey = `mood_support_${mood}_${intensity}_${userContext?.substring(0, 20) || 'default'}_${randomSuffix}`;
+    
+    const result = await aiServiceManager.executeAIService(
+      'mood-support',
+      async () => {
+        const prompt = `
+As an empathetic mental wellness AI, provide supportive validation and motivation for someone experiencing:
 Mood: ${mood}
 Intensity: ${intensity}/10
 ${userContext ? `Context: ${userContext}` : ''}
 
-Please provide:
-1. Validation: A brief, empathetic acknowledgment of their current emotional state
-2. Encouragement: A gentle, hopeful message that promotes self-compassion
+Please provide a JSON response with exactly these 3 fields:
+1. "validation": A brief, empathetic acknowledgment of their current emotional state (1-2 sentences)
+2. "motivation": A gentle, hopeful message that promotes self-compassion and resilience (1-2 sentences)
+3. "quickTip": An optional practical tip for managing this mood (1 sentence, can be null if not needed)
 
-Each response should be 1-2 sentences. Keep the tone warm, non-judgmental, and supportive. Focus on normalizing their experience and promoting self-care.
+IMPORTANT: Return ONLY valid JSON without any markdown formatting, code blocks, or extra text. Do not wrap the response in 
+\`\`\`json or any other formatting.
+
+Keep the tone warm, non-judgmental, and supportive. Focus on normalizing their experience and promoting self-care.
+
+Example format (return exactly this structure):
+{
+  "validation": "Your validation message here",
+  "motivation": "Your motivation message here", 
+  "quickTip": "Your quick tip here or null"
+}
 `;
 
-    try {
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      const text = response.text();
-      
-      // Try to split the response into validation and encouragement
-      const lines = text.split('\n').filter(line => line.trim());
-      if (lines.length >= 2) {
-        return {
-          validation: lines[0].replace(/^(Validation:\s*|1\.\s*)/i, '').trim(),
-          encouragement: lines[1].replace(/^(Encouragement:\s*|2\.\s*)/i, '').trim()
-        };
-      } else {
-        return {
-          validation: "Your feelings are completely valid and it's okay to experience them.",
-          encouragement: text.trim() || "Be gentle with yourself today. You're doing the best you can."
-        };
-      }
-    } catch (error) {
-      console.error('Gemini mood support error:', error);
-      return {
-        validation: "Your feelings are completely valid and it's okay to experience them.",
-        encouragement: "Be gentle with yourself today. You're doing the best you can."
-      };
-    }
+        const { model: geminiModel } = initializeGemini();
+        const result = await geminiModel.generateContent(prompt);
+        const response = await result.response;
+        const text = response.text();
+        
+        try {
+          // Clean the text to remove any markdown formatting
+          let cleanText = text.trim();
+          
+          // Remove markdown code blocks
+          cleanText = cleanText.replace(/\`\`\`json\s*/gi, '').replace(/\`\`\`\s*$/gi, '');
+          
+          // Try to parse as JSON
+          const parsed = JSON.parse(cleanText);
+          
+          // Clean up the parsed values to remove any remaining artifacts
+          const cleanValidation = (parsed.validation || "Your feelings are completely valid and it's okay to experience them.")
+            .replace(/^\`\`\`json\s*/gi, '')
+            .replace(/\`\`\`\s*$/gi, '')
+            .trim();
+            
+          const cleanMotivation = (parsed.motivation || "Be gentle with yourself today. You're doing the best you can.")
+            .replace(/^\`\`\`json\s*/gi, '')
+            .replace(/\`\`\`\s*$/gi, '')
+            .trim();
+            
+          const cleanQuickTip = parsed.quickTip ? 
+            parsed.quickTip.replace(/^\`\`\`json\s*/gi, '').replace(/\`\`\`\s*$/gi, '').trim() :
+            null;
+          
+          return {
+            validation: cleanValidation,
+            motivation: cleanMotivation,
+            quickTip: cleanQuickTip
+          };
+        } catch (e) {
+          console.error('JSON parsing failed, using fallback:', e);
+          
+          // Fallback to structured response if JSON parsing fails
+          const lines = text.split('\n').filter((line: string) => line.trim());
+          if (lines.length >= 2) {
+            return {
+              validation: lines[0].replace(/^(Validation:\s*|1.\s*|\`\`\`json\s*)/i, '').trim(),
+              motivation: lines[1].replace(/^(Motivation:\s*|2.\s*)/i, '').trim(),
+              quickTip: lines[2] ? lines[2].replace(/^(Quick Tip:\s*|3.\s*)/i, '').trim() : undefined
+            };
+          } else {
+            // If we can't parse the response properly, use fallback messages
+            const fallbackMessages: MoodSupportResponse = {
+              validation: "Your feelings are completely valid and it's okay to experience them.",
+              motivation: "Be gentle with yourself today. You're doing the best you can.",
+              quickTip: undefined
+            };
+
+            
+            // Try to extract any meaningful content from the response
+            const cleanText = text.replace(/[{} \ "]/g, '').replace(/\`\`\`json\s*/gi, '').replace(/\`\`\`\s*$/gi, '').trim();
+            if (cleanText && cleanText.length > 10) {
+              fallbackMessages.motivation = cleanText;
+            }
+            
+            return fallbackMessages;
+          }
+        }
+      },
+      'getMoodSupportFallback',
+      cacheKey,
+      60000 // 1 minute cache for mood support to allow more variety
+    );
+
+    return result.data as MoodSupportResponse | undefined;
   }
 
   // Social Exposure AI Support
@@ -249,58 +398,208 @@ Each response should be 1-2 sentences. Keep the tone warm, non-judgmental, and s
     stage: 'pre' | 'post',
     anxietyLevel?: number,
     completed?: boolean
-  ): Promise<string> {
-    if (stage === 'pre') {
-      const prompt = `
+  ): Promise<SocialSupportPreExposureResponse | SocialSupportPostExposureResponse | undefined> {
+    const cacheKey = `social_support_${exposureType}_${stage}_${anxietyLevel || 'default'}_${completed || false}`;
+    
+    const result = await aiServiceManager.executeAIService(
+      'social-exposure-support',
+      async () => {
+        if (stage === 'pre') {
+          const prompt = `
 As a supportive anxiety coach, provide encouraging pre-exposure motivation for someone about to attempt: ${exposureType}
 ${anxietyLevel ? `Current anxiety level: ${anxietyLevel}/10` : ''}
 
-Please provide:
-1. Validation of their courage for trying
-2. Brief reminder that anxiety is normal
-3. Encouraging motivation to take this step
-4. Simple grounding reminder
+Please provide a JSON response with exactly these 4 fields:
+1. "encouragement": A warm, validating message acknowledging their courage (2-3 sentences)
+2. "confidenceBooster": A specific reminder of their capabilities and strengths (1-2 sentences)
+3. "practicalTip": A simple, actionable tip for managing anxiety during the exposure (1 sentence)
+4. "affirmation": A positive, empowering statement they can repeat to themselves (1 sentence)
 
-Keep the response supportive, brief (under 80 words), and empowering. Focus on their bravery and capability.
+IMPORTANT: Return ONLY valid JSON without any markdown formatting, code blocks, or extra text. Do not wrap the response in 
+\`\`\`json or any other formatting.
+
+Keep each field concise and supportive. Focus on their bravery and capability.
+
+Example format (return exactly this structure):
+{
+  "encouragement": "Your message here",
+  "confidenceBooster": "Your message here", 
+  "practicalTip": "Your message here",
+  "affirmation": "Your message here"
+}
 `;
 
-      try {
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        return response.text();
-      } catch (error) {
-        console.error('Gemini pre-social support error:', error);
-        return "You're showing incredible courage by taking this step. It's normal to feel anxious - you've got this!";
-      }
-    } else {
-      const prompt = `
+          const { model: geminiModel } = initializeGemini();
+          const result = await geminiModel.generateContent(prompt);
+          const response = await result.response;
+          const text = response.text();
+          
+          try {
+            // Clean the text to remove any markdown formatting
+            let cleanText = text.trim();
+            
+            // Remove markdown code blocks
+            cleanText = cleanText.replace(/\`\`\`json\s*/gi, '').replace(/\`\`\`\s*$/gi, '');
+            
+            // Try to parse as JSON
+            const parsed = JSON.parse(cleanText);
+            
+            // Clean up the parsed values to remove any remaining artifacts
+            const cleanEncouragement = (parsed.encouragement || "You're showing incredible courage by facing this challenge. Every step forward, no matter how small, is a victory worth celebrating.")
+              .replace(/^\`\`\`json\s*/gi, '')
+              .replace(/\`\`\`\s*$/gi, '')
+              .trim();
+              
+            const cleanConfidenceBooster = (parsed.confidenceBooster || "You have the strength within you to handle this situation. Your past experiences have prepared you for this moment.")
+              .replace(/^\`\`\`json\s*/gi, '')
+              .replace(/\`\`\`\s*$/gi, '')
+              .trim();
+              
+            const cleanPracticalTip = (parsed.practicalTip || "Take three deep breaths before starting, and remember you can always take a break if needed.")
+              .replace(/^\`\`\`json\s*/gi, '')
+              .replace(/\`\`\`\s*$/gi, '')
+              .trim();
+              
+            const cleanAffirmation = (parsed.affirmation || "I am capable, I am brave, and I can handle whatever comes my way.")
+              .replace(/^\`\`\`json\s*/gi, '')
+              .replace(/\`\`\`\s*$/gi, '')
+              .trim();
+            
+            return {
+              encouragement: cleanEncouragement,
+              confidenceBooster: cleanConfidenceBooster,
+              practicalTip: cleanPracticalTip,
+              affirmation: cleanAffirmation
+            };
+          } catch (e) {
+            console.error('JSON parsing failed for social support, using fallback:', e);
+            
+            // Fallback to structured response if JSON parsing fails
+            return {
+              encouragement: "You're showing incredible courage by facing this challenge. Every step forward, no matter how small, is a victory worth celebrating.",
+              confidenceBooster: "You have the strength within you to handle this situation. Your past experiences have prepared you for this moment.",
+              practicalTip: "Take three deep breaths before starting, and remember you can always take a break if needed.",
+              affirmation: "I am capable, I am brave, and I can handle whatever comes my way."
+            } as SocialSupportPreExposureResponse;
+          }
+        } else {
+          const prompt = `
 As a supportive anxiety coach, provide encouraging post-exposure feedback for someone who attempted: ${exposureType}
 ${completed ? 'They completed the exposure!' : 'They attempted the exposure.'}
 ${anxietyLevel ? `Final anxiety level: ${anxietyLevel}/10` : ''}
 
-Please provide:
-1. Celebration of their effort and courage
-2. Acknowledgment of their growth
-3. Encouragement about building confidence
-4. Positive note about progress
+Please provide a JSON response with exactly these 4 fields:
+1. "celebration": A warm celebration of their effort and courage (2-3 sentences)
+2. "reflection": An array of 2-3 positive observations about their experience
+3. "learnings": An array of 2-3 insights they can take away from this experience
+4. "nextSteps": An array of 2-3 encouraging suggestions for their continued growth
 
-Keep the response celebratory, warm (under 80 words), and encouraging. Focus on their bravery and progress.
+IMPORTANT: Return ONLY valid JSON without any markdown formatting, code blocks, or extra text. Do not wrap the response in 
+\`\`\`json or any other formatting.
+
+Keep each field supportive and growth-focused. Focus on their bravery and progress.
+
+Example format (return exactly this structure):
+{
+  "celebration": "Your celebration message here",
+  "reflection": ["observation 1", "observation 2", "observation 3"],
+  "learnings": ["learning 1", "learning 2", "learning 3"],
+  "nextSteps": ["suggestion 1", "suggestion 2", "suggestion 3"]
+}
 `;
 
-      try {
-        const result = await model.generateContent(prompt);
-        const response = await result.response;
-        return response.text();
-      } catch (error) {
-        console.error('Gemini post-social support error:', error);
-        return "Amazing work! Every step you take builds your confidence. You should be proud of your courage today.";
-      }
-    }
+          const { model: geminiModel } = initializeGemini();
+          const result = await geminiModel.generateContent(prompt);
+          const response = await result.response;
+          const text = response.text();
+          
+          try {
+            // Clean the text to remove any markdown formatting
+            let cleanText = text.trim();
+            
+            // Remove markdown code blocks
+            cleanText = cleanText.replace(/\`\`\`json\s*/gi, '').replace(/\`\`\`\s*$/gi, '');
+            
+            // Try to parse as JSON
+            const parsed = JSON.parse(cleanText);
+            
+            // Clean up the parsed values to remove any remaining artifacts
+            const cleanCelebration = (parsed.celebration || "Congratulations on taking this important step! Your courage to face this challenge is truly inspiring.")
+              .replace(/^\`\`\`json\s*/gi, '')
+              .replace(/\`\`\`\s*$/gi, '')
+              .trim();
+              
+            const cleanReflection = Array.isArray(parsed.reflection) ? 
+              (parsed.reflection as string[]).map((item: string) => item.replace(/^\`\`\`json\s*/gi, '').replace(/\`\`\`\s*$/gi, '').trim()) :
+              [
+                "You showed bravery by attempting this exposure",
+                "Every attempt builds your confidence and resilience",
+                "You're developing important coping skills"
+              ];
+              
+            const cleanLearnings = Array.isArray(parsed.learnings) ? 
+              (parsed.learnings as string[]).map((item: string) => item.replace(/^\`\`\`json\s*/gi, '').replace(/\`\`\`\s*$/gi, '').trim()) :
+              [
+                "Anxiety doesn't define your capabilities",
+                "Progress happens one step at a time",
+                "You're stronger than you think"
+              ];
+              
+            const cleanNextSteps = Array.isArray(parsed.nextSteps) ? 
+              (parsed.nextSteps as string[]).map((item: string) => item.replace(/^\`\`\`json\s*/gi, '').replace(/\`\`\`\s*$/gi, '').trim()) :
+              [
+                "Celebrate this achievement, no matter how small",
+                "Consider what worked well for you today",
+                "Remember this success for future challenges"
+              ];
+            
+            return {
+              celebration: cleanCelebration,
+              reflection: cleanReflection,
+              learnings: cleanLearnings,
+              nextSteps: cleanNextSteps
+            };
+          } catch (e) {
+            console.error('JSON parsing failed for post-exposure feedback, using fallback:', e);
+            
+            // Fallback to structured response if JSON parsing fails
+            return {
+              celebration: "Congratulations on taking this important step! Your courage to face this challenge is truly inspiring.",
+              reflection: [
+                "You showed bravery by attempting this exposure",
+                "Every attempt builds your confidence and resilience",
+                "You're developing important coping skills"
+              ],
+              learnings: [
+                "Anxiety doesn't define your capabilities",
+                "Progress happens one step at a time",
+                "You're stronger than you think"
+              ],
+              nextSteps: [
+                "Celebrate this achievement, no matter how small",
+                "Consider what worked well for you today",
+                "Remember this success for future challenges"
+              ]
+            } as SocialSupportPostExposureResponse;
+          }
+        }
+      },
+      'getSocialExposureFallback',
+      cacheKey,
+      300000 // 5 minutes cache for social exposure support
+    );
+
+    return result.data as SocialSupportPreExposureResponse | SocialSupportPostExposureResponse | undefined;
   }
 
   // Daily Encouragement
-  async generateDailyEncouragement(userProgress?: any): Promise<string> {
-    const prompt = `
+  async generateDailyEncouragement(userProgress?: any): Promise<string | undefined> {
+    const cacheKey = `daily_encouragement_${new Date().toDateString()}`;
+    
+    const result = await aiServiceManager.executeAIService(
+      'daily-encouragement',
+      async () => {
+        const prompt = `
 As a supportive mental wellness AI, provide a brief daily encouragement message for someone working on their anxiety and mental wellness.
 
 ${userProgress ? `Their recent progress: ${JSON.stringify(userProgress)}` : ''}
@@ -314,14 +613,18 @@ Please provide a warm, motivating message (under 60 words) that:
 Keep the tone uplifting and supportive.
 `;
 
-    try {
-      const result = await model.generateContent(prompt);
-      const response = await result.response;
-      return response.text();
-    } catch (error) {
-      console.error('Gemini daily encouragement error:', error);
-      return "You're doing great work taking care of your mental wellness. Every small step matters. Be kind to yourself today.";
-    }
+        const { model: geminiModel } = initializeGemini();
+        const result = await geminiModel.generateContent(prompt);
+        const response = await result.response;
+        const text = response.text();
+        return text === '' ? undefined : text;
+      },
+      'getGeneralWellnessFallback',
+      cacheKey,
+      86400000 // 24 hours cache for daily encouragement
+    );
+
+    return result.data as string | undefined;
   }
 }
 

@@ -182,6 +182,20 @@ export const counsellingBookings = pgTable("counselling_bookings", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+// Wellness Products (Affiliate Model)
+export const wellnessProducts = pgTable("wellness_products", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description").notNull(),
+  category: text("category").notNull(), // e.g., 'Books', 'Meditation Aids', 'Supplements'
+  imageUrl: text("image_url"),
+  affiliateUrl: text("affiliate_url").notNull(), // Amazon affiliate link
+  tags: text("tags"), // comma-separated tags
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 // Achievements and social sharing
 export const achievements = pgTable("achievements", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -322,6 +336,7 @@ export type CounsellorTimeSlot = typeof counsellorTimeSlots.$inferSelect;
 export type InsertCounsellorTimeSlot = z.infer<typeof insertCounsellorTimeSlotSchema>;
 export type CounsellingBooking = typeof counsellingBookings.$inferSelect;
 export type InsertCounsellingBooking = z.infer<typeof insertCounsellingBookingSchema>;
+export type CounsellingBookingWithCounsellor = CounsellingBooking & { counsellorName?: string };
 
 export const insertWearableDeviceSchema = createInsertSchema(wearableDevices).omit({
   id: true,
@@ -373,3 +388,14 @@ export type InsertEmailVerificationCode = z.infer<typeof insertEmailVerification
 export type EmailRegistration = z.infer<typeof emailRegistrationSchema>;
 export type EmailLogin = z.infer<typeof emailLoginSchema>;
 export type EmailVerification = z.infer<typeof emailVerificationSchema>;
+
+// E-commerce schemas
+export const insertWellnessProductSchema = createInsertSchema(wellnessProducts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+// E-commerce types
+export type WellnessProduct = typeof wellnessProducts.$inferSelect;
+export type InsertWellnessProduct = z.infer<typeof insertWellnessProductSchema>;
